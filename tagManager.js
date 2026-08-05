@@ -148,12 +148,16 @@ document.addEventListener('DOMContentLoaded', async () => {
     await loadApiData(); // apiManager.js içindeki veri çekme fonksiyonu
     populateGenreDropdown();
     initLabelSearch();
-    document.getElementById('apiStatus').classList.add('ready');
-    document.getElementById('apiStatus').title = 'API bağlantısı başarılı!';
+    const apiStatus = document.getElementById('apiStatus');
+    apiStatus.classList.remove('error', 'missing');
+    apiStatus.classList.add('ready');
+    apiStatus.title = 'API bağlantısı başarılı!';
     document.dispatchEvent(new CustomEvent('api-ready'));
   } catch (err) {
-    document.getElementById('apiStatus').classList.remove('ready');
-    document.getElementById('apiStatus').title = 'API bağlantısı başarısız!';
+    const apiStatus = document.getElementById('apiStatus');
+    apiStatus.classList.remove('ready', 'missing');
+    apiStatus.classList.add('error');
+    apiStatus.title = err instanceof Error ? err.message : 'API bağlantısı başarısız!';
   }
 });
 
@@ -203,7 +207,14 @@ export function getFinalGenreTags() {
   const selectedGenreRaw = fallbackSelect?.value || '';
   const selectedGenre = sanitizeGenreDash(selectedGenreRaw).trim();
 
-  const genreToUse = selectedGenre || sanitizeGenreDash(currentExcelGenre).trim();
+  return getGenreTagsFor(selectedGenre || currentExcelGenre);
+}
+
+export function getGenreTagsFor(genre) {
+  const fallbackSelect = document.getElementById('fallbackGenreSelect');
+  const selectedGenreRaw = fallbackSelect?.value || '';
+  const selectedGenre = sanitizeGenreDash(selectedGenreRaw).trim();
+  const genreToUse = selectedGenre || sanitizeGenreDash(genre).trim();
   if (!genreToUse) return '';
 
   const etiketler = getEtiketlerData();
@@ -238,10 +249,16 @@ export function setExcelLabel(label) {
  * Label otomatik/manuel eşleşme sonucu labelTitle döndürür; bulunamazsa "".
  */
 export function getFinalLabelTitle() {
+  return getLabelTitleFor(currentExcelLabel);
+}
+
+export function getLabelTitleFor(label) {
+  const normalizedLabel = label?.trim().toLowerCase() || '';
+
   // 1) Otomatik eşleşme: labels sayfasındaki descriptionTitle'a bak
   const labels = getLabelsData();
   const autoMatch = labels.find(item =>
-    item.descriptionTitle?.toLowerCase() === currentExcelLabel
+    item.descriptionTitle?.toLowerCase() === normalizedLabel
   );
   if (autoMatch && autoMatch.labelTitle) {
     return autoMatch.labelTitle;
@@ -284,6 +301,7 @@ export function updateLabelInOutput(triggeredByListClick = false) {
 
   outputDiv.innerText = content;
   outputDiv.setAttribute('data-user-modified', 'false');
+  window.linkISRCInOutput?.();
 }
 
 /**

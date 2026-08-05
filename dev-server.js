@@ -28,26 +28,62 @@ function send(res, statusCode, body, contentType = 'text/plain; charset=utf-8') 
   res.end(body);
 }
 
+function getResponsePreview(text) {
+  return String(text || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+}
+
+function isJsonLike(text, contentType) {
+  const trimmed = String(text || '').trim();
+  return contentType.toLowerCase().includes('application/json') ||
+    trimmed.startsWith('{') ||
+    trimmed.startsWith('[');
+}
+
 async function proxyApi(res) {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 15000);
+
   try {
     const response = await fetch(apiUrl, {
       headers: {
         accept: 'application/json',
         origin: apiOrigin
-      }
+      },
+      signal: controller.signal
     });
-    const body = await response.arrayBuffer();
+    const contentType = response.headers.get('content-type') || '';
+    const body = await response.text();
+
+    if (!response.ok) {
+      send(res, response.status, JSON.stringify({
+        error: 'API request failed',
+        status: response.status,
+        message: getResponsePreview(body)
+      }), 'application/json; charset=utf-8');
+      return;
+    }
+
+    if (!isJsonLike(body, contentType)) {
+      send(res, 502, JSON.stringify({
+        error: 'API returned non-JSON response',
+        contentType: contentType || 'unknown',
+        message: getResponsePreview(body)
+      }), 'application/json; charset=utf-8');
+      return;
+    }
 
     res.writeHead(response.status, {
-      'Content-Type': response.headers.get('content-type') || 'application/json; charset=utf-8',
+      'Content-Type': 'application/json; charset=utf-8',
       'Cache-Control': 'no-store'
     });
-    res.end(Buffer.from(body));
+    res.end(body);
   } catch (error) {
     send(res, 502, JSON.stringify({
       error: 'API proxy failed',
       message: error instanceof Error ? error.message : String(error)
     }), 'application/json; charset=utf-8');
+  } finally {
+    clearTimeout(timeout);
   }
 }
 

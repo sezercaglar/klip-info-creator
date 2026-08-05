@@ -1,6 +1,6 @@
 // Google Apps Script URL'nizi buraya ekleyin
 import { getEtiketlerData, getYapimcilarList, getLabelsData } from './apiManager.js';
-import { setExcelGenre, getFinalGenreTags, hasOriginalTags, hasFallbackTags, setExcelLabel, getFinalLabelTitle, updateLabelInOutput, updateLabelStatusIcon } from './tagManager.js';
+import { setExcelGenre, getFinalGenreTags, getGenreTagsFor, hasOriginalTags, hasFallbackTags, setExcelLabel, getFinalLabelTitle, getLabelTitleFor, updateLabelInOutput, updateLabelStatusIcon } from './tagManager.js';
 import { MAX_PREVIEW_ROWS } from './config.js';
 
 let fallbackGenre = '';
@@ -9,12 +9,17 @@ let fileLoaded = false;
 let loadedGenre = '';
 let formattedISRCGlobal = '';
 let dragDownloadUrl = '';
+let fileDragDepth = 0;
 const downloadBtn = document.getElementById('processButton');
 const fallbackGenreSelect = document.getElementById('fallbackGenreSelect');
 const genreStatusIcon = document.getElementById("genreStatusIcon");
 const labelStatusIcon = document.getElementById("labelStatusIcon");
 
 const Current = { artist: '', track: '' };
+const BatchDownload = {
+    worksheet: null,
+    rows: []
+};
 const PreviewSelection = {
   mouseDown: false,
   selecting: false,
@@ -258,6 +263,11 @@ function setupPreviewTableSelection() {
 
     document.addEventListener('keydown', (event) => {
         if (event.key === 'Escape') {
+            if (!document.getElementById('batchDownloadModal')?.hidden) {
+                closeBatchDownloadModal();
+                return;
+            }
+
             clearPreviewSelection();
         }
     });
@@ -286,11 +296,140 @@ function sanitizePreviewHtml(html) {
     return template.innerHTML;
 }
 
+function applyTheme(theme) {
+    const nextTheme = theme === 'dark' ? 'dark' : 'light';
+    const themeIcon = document.querySelector('#themeToggle i');
+
+    document.documentElement.dataset.theme = nextTheme;
+    localStorage.setItem('theme', nextTheme);
+
+    if (themeIcon) {
+        themeIcon.classList.toggle('fa-moon', nextTheme === 'light');
+        themeIcon.classList.toggle('fa-sun', nextTheme === 'dark');
+    }
+}
+
+function setupThemeToggle() {
+    const themeToggle = document.getElementById('themeToggle');
+    if (!themeToggle) return;
+
+    applyTheme(localStorage.getItem('theme') || document.documentElement.dataset.theme || 'light');
+
+    themeToggle.addEventListener('click', () => {
+        const currentTheme = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
+        applyTheme(currentTheme === 'dark' ? 'light' : 'dark');
+    });
+}
+
+function setupOutputLinks() {
+    const output = document.getElementById('output');
+    if (!output) return;
+
+    output.addEventListener('click', (event) => {
+        const link = event.target instanceof Element
+            ? event.target.closest('a.isrc-output-link')
+            : null;
+        if (!link) return;
+
+        event.preventDefault();
+        window.open(link.href, '_blank', 'noopener,noreferrer');
+    });
+}
+
+function properCaseText(value) {
+    return String(value || '').replace(/[\p{L}\p{N}]+/gu, (word) => {
+        const lowerWord = word.toLocaleLowerCase('tr-TR');
+        return lowerWord.charAt(0).toLocaleUpperCase('tr-TR') + lowerWord.slice(1);
+    });
+}
+
+function lineFirstCaseText(value) {
+    return String(value || '')
+        .split(/(\r\n|\n|\r)/)
+        .map(part => {
+            if (/^(?:\r\n|\n|\r)$/.test(part)) return part;
+
+            const lowerLine = part.toLocaleLowerCase('tr-TR');
+            return lowerLine.replace(/\p{L}/u, letter => letter.toLocaleUpperCase('tr-TR'));
+        })
+        .join('');
+}
+
+function isNodeInside(node, parent) {
+    if (!node || !parent) return false;
+
+    const element = node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
+    return element === parent || parent.contains(element);
+}
+
+function getEditableTextSelection() {
+    const selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return null;
+
+    const editables = [
+        document.getElementById('output'),
+        document.getElementById('textPreview')
+    ].filter(Boolean);
+
+    const editable = editables.find(element =>
+        isNodeInside(selection.anchorNode, element) &&
+        isNodeInside(selection.focusNode, element)
+    );
+
+    if (!editable) return null;
+
+    return {
+        editable,
+        range: selection.getRangeAt(0),
+        selection
+    };
+}
+
+function applySelectedTextTransform(mode) {
+    const selected = getEditableTextSelection();
+    if (!selected) return;
+
+    const selectedText = selected.selection.toString();
+    if (!selectedText) return;
+
+    const nextText = mode === 'line-first'
+        ? lineFirstCaseText(selectedText)
+        : properCaseText(selectedText);
+
+    selected.range.deleteContents();
+    const textNode = document.createTextNode(nextText);
+    selected.range.insertNode(textNode);
+
+    selected.range.setStartAfter(textNode);
+    selected.range.collapse(true);
+    selected.selection.removeAllRanges();
+    selected.selection.addRange(selected.range);
+
+    if (selected.editable.id === 'output') {
+        selected.editable.setAttribute('data-user-modified', 'true');
+        linkISRCInOutput();
+    }
+}
+
+function setupTextTransformControls() {
+    document.querySelectorAll('[data-text-transform]').forEach(button => {
+        button.addEventListener('mousedown', (event) => {
+            if (event.button !== 0) return;
+
+            event.preventDefault();
+            applySelectedTextTransform(button.dataset.textTransform);
+        });
+    });
+}
+
 
 
 // Sayfa yüklendiğinde API verilerini çek ve interface ayarlarını yap
 document.addEventListener('DOMContentLoaded', function () {
     setupPreviewTableSelection();
+    setupThemeToggle();
+    setupOutputLinks();
+    setupTextTransformControls();
 
     document.addEventListener('api-ready', () => {
       if (fileLoaded) {
@@ -313,12 +452,14 @@ document.addEventListener('DOMContentLoaded', function () {
 
     if (getEtiketlerData().length && getLabelsData().length) {
         const apiStatus = document.getElementById('apiStatus');
+        apiStatus.classList.remove('missing', 'error');
         apiStatus.classList.add('ready');
         apiStatus.title = 'API bağlantısı başarılı!';
         //console.log('Hazır!');
     } else {
         const apiStatus = document.getElementById('apiStatus');
-        apiStatus.classList.remove('ready');
+        apiStatus.classList.remove('ready', 'error');
+        apiStatus.classList.add('missing');
         apiStatus.title = 'API verisi alınamadı!';
         //console.warn('API verileri henüz hazır değil.');
     }
@@ -331,14 +472,12 @@ document.addEventListener('DOMContentLoaded', function () {
 
 // Satır indeksi artırma ve azaltma işlevleri
 document.getElementById('increaseRowIndex').addEventListener('click', function () {
-    rowIndex++;
-    document.getElementById('rowIndexDisplay').textContent = rowIndex;
+    updateRowIndex(rowIndex + 1);
 });
 
 document.getElementById('decreaseRowIndex').addEventListener('click', function () {
     if (rowIndex > 1) {
-        rowIndex--;
-        document.getElementById('rowIndexDisplay').textContent = rowIndex;
+        updateRowIndex(rowIndex - 1);
     }
 });
 
@@ -397,16 +536,17 @@ document.getElementById('fileInput').addEventListener('change', function (e) {
   if (!e.target.files || e.target.files.length === 0) return;
   resetOnNewExcel();   // ✅ yeni dosya → önceki label/genre temizlenir
   fileLoaded = true;
+  renderOutputPreviewFromSelectedFile({ force: true });
 });
 
 function refreshOutputPreviewFromSelectedFile() {
-    const fileInput = document.getElementById('fileInput');
-    const file = fileInput.files[0];
-    const outputDiv = document.getElementById('output');
-    if (!file || !outputDiv.innerText.trim()) return;
+    renderOutputPreviewFromSelectedFile({ force: true });
+}
 
-    outputDiv.setAttribute('data-user-modified', 'false');
-    document.getElementById('additionalButton').click();
+function updateRowIndex(nextRowIndex) {
+    rowIndex = Math.max(1, nextRowIndex);
+    document.getElementById('rowIndexDisplay').textContent = rowIndex;
+    renderOutputPreviewFromSelectedFile({ force: true });
 }
 
 function getKlipInfoContent() {
@@ -423,6 +563,24 @@ function createKlipInfoObjectUrl() {
     return window.URL.createObjectURL(blob);
 }
 
+function readWorkbookFromFile(file) {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+
+        reader.onload = (event) => {
+            try {
+                const data = new Uint8Array(event.target.result);
+                resolve(XLSX.read(data, { type: 'array' }));
+            } catch (error) {
+                reject(error);
+            }
+        };
+
+        reader.onerror = () => reject(reader.error || new Error('Excel dosyası okunamadı.'));
+        reader.readAsArrayBuffer(file);
+    });
+}
+
 function revokeDragDownloadUrl() {
     if (!dragDownloadUrl) return;
 
@@ -430,20 +588,88 @@ function revokeDragDownloadUrl() {
     dragDownloadUrl = '';
 }
 
+function formatISRCForBackstageSearch(isrc) {
+    const cleanISRC = String(isrc || '').replace(/[^A-Z0-9]/gi, '').toUpperCase();
+    if (cleanISRC.length !== 12) return '';
+
+    return [
+        cleanISRC.slice(0, 2),
+        cleanISRC.slice(2, 5),
+        cleanISRC.slice(5, 7),
+        cleanISRC.slice(7, 12)
+    ].join('-');
+}
+
+function getISRCSearchUrl(isrc) {
+    const formattedISRC = formatISRCForBackstageSearch(isrc);
+    if (!formattedISRC) return '';
+
+    return `https://www.believebackstage.com/catalog/manager?~formSubmitted=1&backstageMiscSearch=${encodeURIComponent(formattedISRC)}`;
+}
+
+function linkISRCInOutput() {
+    const outputDiv = document.getElementById('output');
+    const outputText = outputDiv?.innerText || '';
+    if (!outputDiv || !outputText.trim()) return;
+
+    const lines = outputText.replace(/\r\n/g, '\n').split('\n');
+    const fragment = document.createDocumentFragment();
+
+    lines.forEach((line, index) => {
+        const isrcMatch = line.match(/^(ISRC:\s*)(.+)$/);
+        const searchUrl = isrcMatch ? getISRCSearchUrl(isrcMatch[2].trim()) : '';
+
+        if (searchUrl) {
+            const link = document.createElement('a');
+            link.href = searchUrl;
+            link.target = '_blank';
+            link.rel = 'noopener noreferrer';
+            link.className = 'isrc-output-link';
+            link.textContent = isrcMatch[2].trim();
+
+            fragment.append(document.createTextNode(isrcMatch[1]));
+            fragment.append(link);
+        } else {
+            fragment.append(document.createTextNode(line));
+        }
+
+        if (index < lines.length - 1) {
+            fragment.append(document.createElement('br'));
+        }
+    });
+
+    outputDiv.replaceChildren(fragment);
+}
+
+window.linkISRCInOutput = linkISRCInOutput;
+
+function normalizeKlipInfoFilePart(value) {
+    const cleanValue = removeTurkishCharsAndSpaces(String(value || ''))
+        .replace(/[<>:"/\\|?*\x00-\x1F]/g, '')
+        .replace(/\.+$/g, '');
+
+    return cleanValue || 'Bilinmeyen';
+}
+
+function createKlipInfoFileName(artist, trackTitle) {
+    return `klipInfo+${normalizeKlipInfoFilePart(artist)}-${normalizeKlipInfoFilePart(trackTitle)}.txt`;
+}
+
 // Ortak işlev: Çıktı oluşturma işlemi
-function createOutputText(worksheet) {
-    const row = rowIndex;
+function createOutputData(worksheet, { row = rowIndex, syncUi = true } = {}) {
 
     const trackTitle = worksheet[`A${row}`]?.v || '';
     const artist = worksheet[`B${row}`]?.v || '';
     const albumTitle = worksheet[`C${row}`]?.v || '';
     const label = worksheet[`D${row}`]?.v || '';
-    setExcelLabel(label);
+    if (syncUi) setExcelLabel(label);
     const isrc = worksheet[`E${row}`]?.v || '';
     const upc = worksheet[`F${row}`]?.v || '';
     const genre = worksheet[`G${row}`]?.v || '';
-    loadedGenre = genre;
-    setExcelGenre(genre);
+    if (syncUi) {
+        loadedGenre = genre;
+        setExcelGenre(genre);
+    }
 
     const releaseDate = worksheet[`H${row}`]?.v || '';
     const formattedReleaseDate = convertValueToString(releaseDate);
@@ -459,22 +685,22 @@ function createOutputText(worksheet) {
     const outputArtistTrack = getOutputArtistTrack(artist, trackTitle);
     const outputArtist = outputArtistTrack.artist;
     const outputTrackTitle = outputArtistTrack.track;
-    setCurrentFromSheet(outputArtist, outputTrackTitle);
+    if (syncUi) setCurrentFromSheet(outputArtist, outputTrackTitle);
 
     const formattedTrackTitle = formatTrackForOutput(outputTrackTitle);
     const formattedArtist = formatArtistForOutput(outputArtist);
 
     // Belirlenen fallback veya yüklenen genre'yi kullan
-    const fallback = document.getElementById('fallbackGenreSelect')?.value.trim();
-    const selectedGenre = fallback ? fallback : loadedGenre;
-    const genreTags = getFinalGenreTags();
+    const genreTags = syncUi ? getFinalGenreTags() : getGenreTagsFor(genre);
 
-    const matchedLabelTitle = getFinalLabelTitle();
+    const matchedLabelTitle = syncUi ? getFinalLabelTitle() : getLabelTitleFor(label);
     const formattedISRC = formatISRC(isrc);
-    // Kaydediyoruz:
-    formattedISRCGlobal = formattedISRC;
-    // ISRC durum ikonunu güncelle:
-    updateIsrcStatusIcon();
+    if (syncUi) {
+        // Kaydediyoruz:
+        formattedISRCGlobal = formattedISRC;
+        // ISRC durum ikonunu güncelle:
+        updateIsrcStatusIcon();
+    }
 
     const titleStr = `${formattedArtist.trim()} - ${outputTrackTitle.trim()}`;
     const artistForTags = replaceFeatAndAnd(outputArtist);
@@ -551,33 +777,45 @@ ${searchURLs.studioEditUrl}
 ${searchURLs.believeSearchURL}`;
 
     // İndir butonunun durumunu güncelleme (bu kısım doküman yükleme & etiket/label durumuna göre çalışıyor)
-    downloadBtn.className = 'download-button';
-    if (!fileLoaded) {
-        downloadBtn.classList.add('missing');
-    } else if (matchedLabelTitle && genreTags) {
-        downloadBtn.classList.add('ready');
-    } else {
-        downloadBtn.classList.add('error');
+    if (syncUi) {
+        downloadBtn.className = 'download-button';
+        if (!fileLoaded) {
+            downloadBtn.classList.add('missing');
+        } else if (matchedLabelTitle && genreTags) {
+            downloadBtn.classList.add('ready');
+        } else {
+            downloadBtn.classList.add('error');
+        }
+        updateLabelStatusIcon();
     }
-    updateLabelStatusIcon();
-    return outputText;
+
+    return {
+        text: outputText,
+        fileName: createKlipInfoFileName(formattedArtist, formattedTrackTitle),
+        matchedLabelTitle,
+        genreTags,
+        row
+    };
+}
+
+function createOutputText(worksheet, options) {
+    return createOutputData(worksheet, options).text;
 }
 
 
 
-// Ön izleme butonu: Çıktı panelinde göster
-document.getElementById('additionalButton').addEventListener('click', function () {
+function renderOutputPreviewFromSelectedFile({ alertIfMissing = false, force = false } = {}) {
     const fileInput = document.getElementById('fileInput');
     const file = fileInput.files[0];
 
     if (!file) {
-        alert('Lütfen bir Excel dosyası yükleyin.');
+        if (alertIfMissing) alert('Lütfen bir Excel dosyası yükleyin.');
         return;
     }
 
     // Eğer kullanıcı düzenleme yaptıysa değiştirme!
     const userModified = document.getElementById('output').getAttribute('data-user-modified') === 'true';
-    if (userModified) {
+    if (userModified && !force) {
         switchTab('outputTab');
         return;
     }
@@ -601,20 +839,11 @@ document.getElementById('additionalButton').addEventListener('click', function (
     };
 
     reader.readAsArrayBuffer(file);
-});
+}
 
-// İndir butonu: Önizleme panelindeki içeriği indir
-document.getElementById('processButton').addEventListener('click', function () {
+function confirmKlipInfoDownloadIfNeeded() {
     const genreIcon = document.getElementById('genreStatusIcon');
     const labelIcon = document.getElementById('labelStatusIcon');
-
-    const outputContent = getKlipInfoContent();
-
-    if (!outputContent) {
-        alert('Önizleme panelinde içerik bulunamadı.');
-        return;
-    }
-
     const hasMissingOrError =
         genreIcon.classList.contains('missing') ||
         genreIcon.classList.contains('error') ||
@@ -623,8 +852,204 @@ document.getElementById('processButton').addEventListener('click', function () {
 
     if (hasMissingOrError) {
         const confirmDownload = confirm("Verilerde eksikler var. Yine de indirmek istiyor musunuz?");
-        if (!confirmDownload) return;
+        if (!confirmDownload) return false;
     }
+
+    return true;
+}
+
+function getFirstWorksheet(workbook) {
+    const firstSheetName = workbook.SheetNames[0];
+    return firstSheetName ? workbook.Sheets[firstSheetName] : null;
+}
+
+function getWorksheetCellText(worksheet, row, col) {
+    const address = XLSX.utils.encode_cell({ r: row - 1, c: col });
+    const value = worksheet[address]?.v;
+    return value === undefined || value === null ? '' : String(value).trim();
+}
+
+function getBatchCandidateRows(worksheet) {
+    if (!worksheet?.['!ref']) return [];
+
+    const range = XLSX.utils.decode_range(worksheet['!ref']);
+    const firstDataRow = range.s.r + 2;
+    const lastRow = range.e.r + 1;
+    const rows = [];
+
+    for (let row = firstDataRow; row <= lastRow; row++) {
+        const trackTitle = getWorksheetCellText(worksheet, row, 0);
+        const artist = getWorksheetCellText(worksheet, row, 1);
+
+        if (trackTitle || artist) {
+            rows.push({ row, trackTitle, artist });
+        }
+    }
+
+    return rows;
+}
+
+function getUniqueFileName(fileName, usedNames) {
+    const extensionIndex = fileName.lastIndexOf('.');
+    const baseName = extensionIndex === -1 ? fileName : fileName.slice(0, extensionIndex);
+    const extension = extensionIndex === -1 ? '' : fileName.slice(extensionIndex);
+    const count = usedNames.get(fileName) || 0;
+
+    usedNames.set(fileName, count + 1);
+    if (count === 0) return fileName;
+
+    return `${baseName}-${count + 1}${extension}`;
+}
+
+function setBatchModalOpen(open) {
+    const modal = document.getElementById('batchDownloadModal');
+    if (!modal) return;
+
+    modal.hidden = !open;
+    document.body.classList.toggle('modal-open', open);
+}
+
+function closeBatchDownloadModal() {
+    setBatchModalOpen(false);
+}
+
+function updateBatchDownloadSummary() {
+    const summary = document.getElementById('batchDownloadSummary');
+    if (!summary) return;
+
+    const selectedCount = document.querySelectorAll('#batchDownloadRows input[type="checkbox"]:checked').length;
+    const totalCount = BatchDownload.rows.length;
+    summary.textContent = `${selectedCount}/${totalCount} satır seçili`;
+}
+
+function syncBatchSelectAllState() {
+    const selectAll = document.getElementById('batchSelectAll');
+    const rowCheckboxes = Array.from(document.querySelectorAll('#batchDownloadRows input[type="checkbox"]'));
+    if (!selectAll) return;
+
+    const selectedCount = rowCheckboxes.filter(input => input.checked).length;
+    selectAll.checked = rowCheckboxes.length > 0 && selectedCount === rowCheckboxes.length;
+    selectAll.indeterminate = selectedCount > 0 && selectedCount < rowCheckboxes.length;
+}
+
+function renderBatchDownloadRows(rows) {
+    const tbody = document.getElementById('batchDownloadRows');
+    if (!tbody) return;
+
+    tbody.replaceChildren();
+
+    if (rows.length === 0) {
+        const tr = document.createElement('tr');
+        const td = document.createElement('td');
+        td.colSpan = 3;
+        td.className = 'batch-empty';
+        td.textContent = 'A veya B sütununda veri bulunan satır yok.';
+        tr.append(td);
+        tbody.append(tr);
+        updateBatchDownloadSummary();
+        syncBatchSelectAllState();
+        return;
+    }
+
+    rows.forEach(item => {
+        const tr = document.createElement('tr');
+
+        const checkCell = document.createElement('td');
+        const label = document.createElement('label');
+        label.className = 'batch-check';
+
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.checked = true;
+        checkbox.dataset.row = String(item.row);
+        checkbox.addEventListener('change', () => {
+            syncBatchSelectAllState();
+            updateBatchDownloadSummary();
+        });
+
+        const rowLabel = document.createElement('span');
+        rowLabel.textContent = `Satır ${item.row}`;
+
+        label.append(checkbox, rowLabel);
+        checkCell.append(label);
+
+        const trackCell = document.createElement('td');
+        trackCell.textContent = item.trackTitle || '-';
+
+        const artistCell = document.createElement('td');
+        artistCell.textContent = item.artist || '-';
+
+        tr.append(checkCell, trackCell, artistCell);
+        tbody.append(tr);
+    });
+
+    syncBatchSelectAllState();
+    updateBatchDownloadSummary();
+}
+
+async function openBatchDownloadModal() {
+    const file = document.getElementById('fileInput')?.files?.[0];
+    if (!file) {
+        alert('Toplu indirme için önce bir Excel dosyası yükleyin.');
+        return;
+    }
+
+    try {
+        const workbook = await readWorkbookFromFile(file);
+        const worksheet = getFirstWorksheet(workbook);
+
+        BatchDownload.worksheet = worksheet;
+        BatchDownload.rows = getBatchCandidateRows(worksheet);
+
+        renderBatchDownloadRows(BatchDownload.rows);
+        setBatchModalOpen(true);
+    } catch (error) {
+        alert(`Excel dosyası okunamadı: ${error instanceof Error ? error.message : String(error)}`);
+    }
+}
+
+async function downloadSelectedBatchKlipInfos() {
+    const ZipConstructor = window.JSZip;
+    const saveFile = window.saveAs;
+
+    if (!ZipConstructor || !saveFile) {
+        alert('Toplu indirme için ZIP kütüphanesi yüklenemedi.');
+        return;
+    }
+
+    const selectedRows = Array.from(document.querySelectorAll('#batchDownloadRows input[type="checkbox"]:checked'))
+        .map(input => Number(input.dataset.row))
+        .filter(Number.isFinite);
+
+    if (!BatchDownload.worksheet || selectedRows.length === 0) {
+        alert('İndirmek için en az bir satır seçin.');
+        return;
+    }
+
+    const zip = new ZipConstructor();
+    const usedNames = new Map();
+
+    selectedRows.forEach(row => {
+        const outputData = createOutputData(BatchDownload.worksheet, { row, syncUi: false });
+        const fileName = getUniqueFileName(outputData.fileName, usedNames);
+
+        zip.file(fileName, outputData.text.replace(/\n/g, '\r\n'));
+    });
+
+    const blob = await zip.generateAsync({ type: 'blob' });
+    saveFile(blob, 'klipInfo-toplu.zip');
+    closeBatchDownloadModal();
+}
+
+function downloadKlipInfo() {
+    const outputContent = getKlipInfoContent();
+
+    if (!outputContent) {
+        alert('Önizleme panelinde içerik bulunamadı.');
+        return;
+    }
+
+    if (!confirmKlipInfoDownloadIfNeeded()) return;
 
     const url = createKlipInfoObjectUrl();
     const a = document.createElement('a');
@@ -634,9 +1059,19 @@ document.getElementById('processButton').addEventListener('click', function () {
     a.click();
     document.body.removeChild(a);
     window.URL.revokeObjectURL(url);
-});
+}
 
-document.getElementById('processButton').addEventListener('dragstart', function (event) {
+function setKlipInfoDragImage(event) {
+    const dragImage = document.createElement('div');
+    dragImage.className = 'klip-info-drag-image';
+    dragImage.innerHTML = '<i class="fa-solid fa-file-lines"></i><span>klipInfo.txt</span>';
+    document.body.appendChild(dragImage);
+
+    event.dataTransfer.setDragImage(dragImage, 28, 18);
+    window.setTimeout(() => dragImage.remove(), 0);
+}
+
+function startKlipInfoDrag(event) {
     const content = getKlipInfoContent();
     if (!content) {
         event.preventDefault();
@@ -653,10 +1088,47 @@ document.getElementById('processButton').addEventListener('dragstart', function 
     event.dataTransfer.effectAllowed = 'copy';
     event.dataTransfer.setData('DownloadURL', `text/plain:klipInfo.txt:${dragDownloadUrl}`);
     event.dataTransfer.setData('text/plain', content);
-});
+    setKlipInfoDragImage(event);
+}
 
-document.getElementById('processButton').addEventListener('dragend', function () {
+function endKlipInfoDrag() {
     setTimeout(revokeDragDownloadUrl, 30000);
+}
+
+function bindKlipInfoDownloadControl(element) {
+    if (!element) return;
+
+    element.addEventListener('click', downloadKlipInfo);
+    element.addEventListener('dragstart', startKlipInfoDrag);
+    element.addEventListener('dragend', endKlipInfoDrag);
+}
+
+bindKlipInfoDownloadControl(document.getElementById('processButton'));
+bindKlipInfoDownloadControl(document.getElementById('previewDownloadRail'));
+
+document.getElementById('batchDownloadButton')?.addEventListener('click', openBatchDownloadModal);
+document.getElementById('closeBatchDownloadModal')?.addEventListener('click', closeBatchDownloadModal);
+document.getElementById('cancelBatchDownload')?.addEventListener('click', closeBatchDownloadModal);
+document.getElementById('batchDownloadModal')?.addEventListener('mousedown', (event) => {
+    if (event.target === event.currentTarget) {
+        closeBatchDownloadModal();
+    }
+});
+document.getElementById('batchSelectAll')?.addEventListener('change', (event) => {
+    const checked = event.currentTarget.checked;
+    document
+        .querySelectorAll('#batchDownloadRows input[type="checkbox"]')
+        .forEach(input => {
+            input.checked = checked;
+        });
+
+    syncBatchSelectAllState();
+    updateBatchDownloadSummary();
+});
+document.getElementById('confirmBatchDownload')?.addEventListener('click', () => {
+    downloadSelectedBatchKlipInfos().catch(error => {
+        alert(`Toplu indirme hazırlanamadı: ${error instanceof Error ? error.message : String(error)}`);
+    });
 });
 
 
@@ -1078,12 +1550,18 @@ function switchTab(tabId) {
     // Tüm sekme içeriklerini gizle
     document.querySelectorAll('.tab-content').forEach(function (content) {
         content.style.display = 'none';
+        content.classList.remove('active');
+    });
+
+    document.querySelectorAll('.tab-button').forEach(function (button) {
+        button.classList.toggle('active', button.dataset.tab === tabId);
     });
 
     // İstenen sekmeyi göster
     const tabContent = document.getElementById(tabId);
     if (tabContent) {
         tabContent.style.display = 'block';
+        tabContent.classList.add('active');
     } else {
         //console.error(`Tab with ID "${tabId}" not found.`);
     }
@@ -1113,69 +1591,6 @@ function socialMediaLinks () {
         tiktokUrl: tiktokUrl
     };
 }
-
-function formatISRCForSearch(isrc) {
-    isrc = isrc.replace(/-/g, '');
-
-    if (isrc.length !== 12) {
-        alert('ISRC kodu 12 karakter uzunluğunda olmalıdır.');
-        return null;
-    }
-
-    let part1 = isrc.slice(0, 2);
-    let part2 = isrc.slice(2, 5);
-    let part3 = isrc.slice(5, 7);
-    let part4 = isrc.slice(7, 12);
-
-    return `${part1}-${part2}-${part3}-${part4}`;
-}
-
-function searchByISRC(worksheet) {
-    let rowIndex = document.getElementById('rowIndexDisplay').textContent;
-
-    // ISRC bilgisini Excel dosyasından al
-    let isrc = worksheet[`E${rowIndex}`] ? worksheet[`E${rowIndex}`].v : null;
-
-    if (!isrc) {
-        alert('ISRC bilgisi bulunamadı!');
-        return;
-    }
-
-    // ISRC kodunu formatla
-    let formattedISRC = formatISRCForSearch(isrc);
-
-    if (formattedISRC) {
-        // Linki oluştur
-        let searchURL = `https://www.believebackstage.com/catalog/manager?~formSubmitted=1&backstageMiscSearch=${formattedISRC}`;
-        
-        // Kullanıcıyı bu linke yönlendir
-        window.open(searchURL, '_blank');
-    }
-}
-
-document.getElementById('searchISRCButton').addEventListener('click', function () {
-    var fileInput = document.getElementById('fileInput');
-    var file = fileInput.files[0];
-
-    if (!file) {
-        alert('Lütfen bir Excel dosyası yükleyin.');
-        return;
-    }
-
-    var reader = new FileReader();
-    reader.onload = function (e) {
-        var data = new Uint8Array(e.target.result);
-        var workbook = XLSX.read(data, { type: 'array' });
-
-        var firstSheetName = workbook.SheetNames[0];
-        var worksheet = workbook.Sheets[firstSheetName];  // worksheet değişkenini burada tanımlıyoruz
-
-        // ISRC ile arama yap
-        searchByISRC(worksheet);  // worksheet parametresini burada geçiriyoruz
-    };
-
-    reader.readAsArrayBuffer(file);
-});
 
 function convertValueToString(value) {
     if (value instanceof Date) {
@@ -1297,6 +1712,7 @@ function updateDescriptionSection() {
     content = content.replace(descriptionRegex, newDescription);
 
     outputDiv.innerText = content;
+    linkISRCInOutput();
 }
 
 
@@ -1335,6 +1751,7 @@ function toggleLyricsInfoInOutput() {
     }
 
     outputDiv.innerText = lines.join('\n');
+    linkISRCInOutput();
 }
 
 
@@ -1372,6 +1789,7 @@ function updateTagsInOutput() {
 
   outputDiv.innerText = lines.join('\n');
   outputDiv.setAttribute('data-user-modified', 'false');
+  linkISRCInOutput();
   updateGenreStatusIcon();
 }
 
@@ -1526,33 +1944,67 @@ function s2ab(s) {
 
 // "Backstage to Metadata" butonuna tıklama olayını dinle
 document.getElementById("backstageButton").addEventListener("click", generateExcel);
-// Sürükle bırak olayları
-document.body.addEventListener('dragover', function (e) {
-    e.preventDefault();
-    e.dataTransfer.dropEffect = 'copy';
-});
 
-document.body.addEventListener('drop', function (e) {
-    e.preventDefault();
-    const file = e.dataTransfer.files[0];
+function isFileDrag(event) {
+    return Array.from(event.dataTransfer?.types || []).includes('Files');
+}
 
+function setFileDropActive(active) {
+    document.body.classList.toggle('file-drag-active', active);
+}
+
+function handleDroppedFile(file) {
     if (!file) return;
 
     const fileName = file.name.toLowerCase();
 
-    // Excel dosyaları
     if (fileName.endsWith('.xlsx') || fileName.endsWith('.xls') || fileName.endsWith('.ods')) {
         handleExcelDrop(file);
-    }
-
-    // Metin veya Word dosyaları
-    else if (fileName.endsWith('.txt') || fileName.endsWith('.docx') || fileName.endsWith('.pdf')) {
+    } else if (fileName.endsWith('.txt') || fileName.endsWith('.docx') || fileName.endsWith('.pdf')) {
         handleTextDrop(file);
-    }
-
-    else {
+    } else {
         alert('Desteklenmeyen dosya türü: ' + fileName);
     }
+}
+
+// Sürükle bırak olayları
+window.addEventListener('dragenter', function (event) {
+    if (!isFileDrag(event)) return;
+
+    event.preventDefault();
+    fileDragDepth += 1;
+    setFileDropActive(true);
+});
+
+window.addEventListener('dragover', function (event) {
+    if (!isFileDrag(event)) return;
+
+    event.preventDefault();
+    event.dataTransfer.dropEffect = 'copy';
+    setFileDropActive(true);
+});
+
+window.addEventListener('dragleave', function (event) {
+    if (!isFileDrag(event)) return;
+
+    fileDragDepth = Math.max(0, fileDragDepth - 1);
+    if (fileDragDepth === 0) {
+        setFileDropActive(false);
+    }
+});
+
+window.addEventListener('drop', function (event) {
+    if (!isFileDrag(event)) return;
+
+    event.preventDefault();
+    fileDragDepth = 0;
+    setFileDropActive(false);
+    handleDroppedFile(event.dataTransfer.files[0]);
+});
+
+window.addEventListener('blur', function () {
+    fileDragDepth = 0;
+    setFileDropActive(false);
 });
 document.getElementById('is4KCheckbox').addEventListener('change', updateDescriptionSection);
 document.getElementById('hasLyricsCheckbox').addEventListener('change', toggleLyricsInfoInOutput);

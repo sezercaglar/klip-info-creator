@@ -5,145 +5,237 @@
     <link rel="shortcut icon" href="icon.ico" type="image/x-icon">
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Klip Info Oluştur!</title>
+    <title>Klip Info Oluştur</title>
+    <script>
+        (() => {
+            const theme = localStorage.getItem('theme') || 'light';
+            document.documentElement.dataset.theme = theme;
+        })();
+    </script>
     <link rel="stylesheet" href="style.css">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <style>
-        /* 👇 Fazla uzun listeyi engelle */
-        datalist option {
-            display: block;
-        }
-
-        /* 👇 Dropdown + input yan yana olsun */
-        .inline-dropdowns {
-            display: flex;
-            gap: 10px;
-            align-items: center;
-            margin: 10px 0;
-        }
-
-        /* 👇 Genişlik düzenlemeleri */
-        .dropdown, #labelSearchInput {
-            padding: 6px 8px;
-            font-size: 14px;
-            max-width: 300px;
-            width: 100%;
-        }
-    </style>
 </head>
 <body>
-    <div class="status-icons">
-        <div class="status-icon" id="apiStatus" title="API bağlantısı kontrol ediliyor">
-            <i class="fa-solid fa-database"></i>
-        </div>
-        <div class="status-icon" id="genreStatusIcon" title="Etiket bilgisi kontrol ediliyor">
-            <i class="fa-solid fa-tag"></i>
-        </div>
-        <div class="status-icon" id="labelStatusIcon" title="Label bilgisi kontrol ediliyor">
-            <i class="fa-solid fa-building"></i>
-        </div>
-        <!-- ISRC bilgisi için ikon -->
-        <div class="status-icon" id="isrcStatusIcon" title="ISRC kontrol ediliyor">
-            <i class="fa-solid fa-compact-disc"></i>
-        </div>
+    <div class="app-shell">
+        <header class="topbar">
+            <div class="brand-block">
+                <div class="brand-mark">
+                    <i class="fa-solid fa-clapperboard"></i>
+                </div>
+                <div>
+                    <h1>Klip Info</h1>
+                    <p>Metadata çıktısı</p>
+                </div>
+            </div>
+
+            <div class="topbar-actions">
+                <div class="status-icons">
+                    <div class="status-icon" id="apiStatus" title="API bağlantısı kontrol ediliyor">
+                        <i class="fa-solid fa-database"></i>
+                    </div>
+                    <div class="status-icon" id="genreStatusIcon" title="Etiket bilgisi kontrol ediliyor">
+                        <i class="fa-solid fa-tag"></i>
+                    </div>
+                    <div class="status-icon" id="labelStatusIcon" title="Label bilgisi kontrol ediliyor">
+                        <i class="fa-solid fa-building"></i>
+                    </div>
+                    <div class="status-icon" id="isrcStatusIcon" title="ISRC kontrol ediliyor">
+                        <i class="fa-solid fa-compact-disc"></i>
+                    </div>
+                </div>
+                <button type="button" id="themeToggle" class="icon-button" title="Tema değiştir" aria-label="Tema değiştir">
+                    <i class="fa-solid fa-moon"></i>
+                </button>
+            </div>
+        </header>
+
+        <main class="workspace">
+            <section class="control-panel">
+                <div class="control-row primary-controls">
+                    <div class="file-upload-group">
+                        <label for="fileInput" class="custom-file-upload">
+                            <i class="fa-solid fa-file-excel"></i>
+                            <span>Metadata</span>
+                        </label>
+                        <input type="file" id="fileInput" accept=".xlsx, .xls, .ods">
+
+                        <label for="textFileInput" class="custom-file-upload">
+                            <i class="fa-solid fa-file-lines"></i>
+                            <span>Künye</span>
+                        </label>
+                        <input type="file" id="textFileInput" accept=".txt,.docx">
+
+                        <button type="button" id="backstageButton" class="custom-file-upload">
+                            <i class="fa-solid fa-wand-magic-sparkles"></i>
+                            <span>Metadata Oluştur</span>
+                        </button>
+                    </div>
+
+                </div>
+
+                <div class="control-row lookup-row">
+                    <select id="fallbackGenreSelect" class="dropdown">
+                        <option value="">-- Tür Seçin --</option>
+                    </select>
+
+                    <div class="custom-autocomplete">
+                        <input type="text" id="labelSearchInput" class="dropdown" placeholder="Yapımcı ara" autocomplete="off">
+                        <ul id="labelSuggestionBox" class="suggestion-box"></ul>
+                    </div>
+                </div>
+
+                <div class="button-group action-group">
+                    <button type="button" id="processButton" class="download-button missing" draggable="true" title="Aktif önizlemeyi klipInfo.txt olarak indir">
+                        <i class="fa-solid fa-download"></i>
+                        <span>İndir</span>
+                    </button>
+                    <button type="button" id="batchDownloadButton" class="command-button" title="Excel satırlarından seçerek toplu ZIP indir">
+                        <i class="fa-solid fa-box-archive"></i>
+                        <span>Toplu İndir</span>
+                    </button>
+                </div>
+            </section>
+
+            <section class="preview-workspace surface-panel">
+                <div class="panel-header">
+                    <div class="panel-header-main">
+                        <div>
+                            <h2>Önizleme</h2>
+                        </div>
+                        <div class="panel-tools">
+                            <div class="text-tools" aria-label="Metin düzenleme araçları">
+                                <button type="button" class="tool-button" data-text-transform="proper" title="Seçili metni Proper biçimine dönüştür" aria-label="Seçili metni Proper biçimine dönüştür">
+                                    <i class="fa-solid fa-font"></i>
+                                    <span>Proper</span>
+                                </button>
+                                <button type="button" class="tool-button" data-text-transform="line-first" title="Seçili satırların yalnızca ilk harfini büyüt" aria-label="Seçili satırların yalnızca ilk harfini büyüt">
+                                    <i class="fa-solid fa-paragraph"></i>
+                                    <span>İlk Harf</span>
+                                </button>
+                            </div>
+                            <div class="view-tabs">
+                                <button type="button" class="tab-button" data-tab="outputTab">
+                                    <i class="fa-solid fa-align-left"></i>
+                                    <span>Çıktı</span>
+                                </button>
+                                <button type="button" class="tab-button" data-tab="tableTab">
+                                    <i class="fa-solid fa-table"></i>
+                                    <span>Tablo</span>
+                                </button>
+                                <button type="button" class="tab-button" data-tab="textPreviewTab">
+                                    <i class="fa-solid fa-scroll"></i>
+                                    <span>Künye</span>
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="preview-options">
+                        <div id="rowIndexControl" class="row-stepper">
+                            <button type="button" id="decreaseRowIndex" class="icon-button" title="Satır azalt" aria-label="Satır azalt">
+                                <i class="fa-solid fa-minus"></i>
+                            </button>
+                            <span id="rowIndexDisplay">2</span>
+                            <button type="button" id="increaseRowIndex" class="icon-button" title="Satır artır" aria-label="Satır artır">
+                                <i class="fa-solid fa-plus"></i>
+                            </button>
+                        </div>
+                        <label class="toggle-option"><input type="checkbox" id="isSingleCheckbox" checked><span>Single</span></label>
+                        <label class="toggle-option"><input type="checkbox" id="is4KCheckbox"><span>4K</span></label>
+                        <label class="toggle-option"><input type="checkbox" id="hasLyricsCheckbox"><span>Sözler Var</span></label>
+                        <label class="toggle-option wide"><input type="checkbox" id="formatTitleCaseCheckbox"><span>Sanatçı/Şarkı Düzelt</span></label>
+                    </div>
+                </div>
+
+                <button type="button" id="previewDownloadRail" class="preview-download-rail" draggable="true" tabindex="-1" aria-label="Klip info dosyasını sürükle" title="KlipInfo dosyasını sürükle">
+                    <i class="fa-solid fa-grip-vertical"></i>
+                </button>
+
+                <div id="outputTab" class="tab-content preview-pane">
+                    <div id="output" class="excel-preview" contenteditable="true"></div>
+                </div>
+
+                <div id="tableTab" class="tab-content preview-pane">
+                    <div id="previewPanel">
+                        <table id="previewTable">
+                            <thead>
+                                <tr>
+                                    <th>Eser Adı</th>
+                                    <th>Sanatçı</th>
+                                    <th>Albüm Adı</th>
+                                    <th>Label</th>
+                                    <th>ISRC</th>
+                                    <th>UPC</th>
+                                    <th>Tür</th>
+                                    <th>Çıkış Tarihi</th>
+                                    <th>Yazar</th>
+                                    <th>Besteci</th>
+                                    <th>Düzenleme</th>
+                                    <th>Yönetmen</th>
+                                    <th>Yayın Türü</th>
+                                    <th>Yorumlar</th>
+                                    <th>Screen Shot</th>
+                                    <th>Description</th>
+                                    <th>Lyrics</th>
+                                    <th>Additional</th>
+                                </tr>
+                            </thead>
+                            <tbody></tbody>
+                        </table>
+                    </div>
+                </div>
+
+                <div id="textPreviewTab" class="tab-content preview-pane">
+                    <div id="textPreview" class="text-preview" contenteditable="true"></div>
+                </div>
+            </section>
+        </main>
     </div>
 
-    <div class="container">
-        <h3>Dosyalarınızı Yükleyin!</h3>
-        <div class="file-upload-group">
-            <label for="fileInput" class="custom-file-upload">Metadata Yükle</label>
-            <input type="file" id="fileInput" accept=".xlsx, .xls, .ods" style="display: none;" />
-            <label for="textFileInput" class="custom-file-upload">Künye Yükle</label>
-            <input type="file" id="textFileInput" accept=".txt,.docx" style="display: none;" />
-            <button id="backstageButton" class="custom-file-upload">Metadata Oluştur</button>
-        </div>
-
-        <h3>Veriler Hangi Satırda?</h3>
-        <div id="rowIndexControl" class="inline-group">
-            <button id="decreaseRowIndex"> - </button>
-            <button id="increaseRowIndex"> + </button>
-            <span id="rowIndexDisplay">2</span>
-        </div>
-
-        <div class="inline-group">
-            <label><input type="checkbox" id="isSingleCheckbox" checked> Single</label>
-            <label><input type="checkbox" id="is4KCheckbox"> 4K</label>
-            <label><input type="checkbox" id="hasLyricsCheckbox"> Sözler Var</label>
-            <label><input type="checkbox" id="formatTitleCaseCheckbox"> Sanatçı/Şarkı Düzelt</label>
-        </div>
-
-        <!-- ✅ Tür + Yapımcı listesi aynı satırda -->
-<!-- Tür + Yapımcı listesi -->
-        <div class="inline-dropdowns">
-            <select id="fallbackGenreSelect" class="dropdown">
-                <option value="">-- Tür Seçin --</option>
-            </select>
-
-            <div class="custom-autocomplete">
-                <input type="text" id="labelSearchInput" class="dropdown" placeholder="Yapımcı Ara..." autocomplete="off">
-                <ul id="labelSuggestionBox" class="suggestion-box"></ul>
+    <div id="batchDownloadModal" class="modal-backdrop" hidden>
+        <section class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="batchDownloadTitle">
+            <div class="modal-header">
+                <div>
+                    <h2 id="batchDownloadTitle">Toplu İndir</h2>
+                    <p id="batchDownloadSummary">Satırlar hazırlanıyor</p>
+                </div>
+                <button type="button" id="closeBatchDownloadModal" class="icon-button" title="Kapat" aria-label="Kapat">
+                    <i class="fa-solid fa-xmark"></i>
+                </button>
             </div>
-        </div>
 
-        <div class="button-group">
-            <button id="additionalButton">Ön İzleme</button>
-            <button class="tab-button" data-tab="outputTab">Çıktı Görünümü</button>
-            <button class="tab-button" data-tab="tableTab">Tablo Görünümü</button>
-            <button class="tab-button" data-tab="textPreviewTab">Künye</button>
-            <button id="searchISRCButton">ISRC ile Ara</button>
-            <button id="processButton" class="download-button missing" draggable="true" title="Tıklayarak indir veya klasöre sürükleyerek kaydet">
-                <i class="fa-solid fa-download"></i> İndir!
-            </button>
-        </div>
-
-        <!-- Sekmeler -->
-        <div id="outputTab" class="tab-content">
-            <h3>Excel Dosyası Önizlemesi</h3>
-            <div id="output" class="excel-preview" contenteditable="true"></div>
-        </div>
-
-        <div id="tableTab" class="tab-content">
-            <div id="previewPanel">
-                <table id="previewTable">
+            <div class="batch-table-wrap">
+                <table class="batch-table">
                     <thead>
                         <tr>
-                            <th>Eser Adı</th>
-                            <th>Sanatçı</th>
-                            <th>Albüm Adı</th>
-                            <th>Label</th>
-                            <th>ISRC</th>
-                            <th>UPC</th>
-                            <th>Tür</th>
-                            <th>Çıkış Tarihi</th>
-                            <th>Yazar</th>
-                            <th>Besteci</th>
-                            <th>Düzenleme</th>
-                            <th>Yönetmen</th>
-                            <th>Yayın Türü</th>
-                            <th>Yorumlar</th>
-                            <th>Screen Shot</th>
-                            <th>Description</th>
-                            <th>Lyrics</th>
-                            <th>Additional</th>
+                            <th>
+                                <label class="batch-check-all">
+                                    <input type="checkbox" id="batchSelectAll" checked>
+                                    <span>Satır</span>
+                                </label>
+                            </th>
+                            <th>A</th>
+                            <th>B</th>
                         </tr>
                     </thead>
-                    <tbody></tbody>
+                    <tbody id="batchDownloadRows"></tbody>
                 </table>
             </div>
-        </div>
 
-        <div id="textPreviewTab" class="tab-content">
-            <h3>Metin Dosyası Önizlemesi</h3>
-            <div id="textPreview" class="text-preview" contenteditable="true"></div>
-        </div>
+            <div class="modal-footer">
+                <button type="button" id="cancelBatchDownload" class="command-button">Vazgeç</button>
+                <button type="button" id="confirmBatchDownload" class="command-button primary">
+                    <i class="fa-solid fa-download"></i>
+                    <span>Seçilenleri İndir</span>
+                </button>
+            </div>
+        </section>
     </div>
 
-    <!-- Kütüphaneler -->
     <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
     <script src="https://cdnjs.cloudflare.com/ajax/libs/FileSaver.js/2.0.5/FileSaver.min.js"></script>
     <script src="https://unpkg.com/mammoth/mammoth.browser.min.js"></script>
 
-    <!-- JS dosyaları -->
     <script type="module" src="script.js"></script>
     <script type="module" src="tagManager.js"></script>
     <script type="module" src="apiManager.js"></script>
