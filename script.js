@@ -8,12 +8,21 @@ let rowIndex = 2;
 let fileLoaded = false;
 let loadedGenre = '';
 let formattedISRCGlobal = '';
+let dragDownloadUrl = '';
 const downloadBtn = document.getElementById('processButton');
 const fallbackGenreSelect = document.getElementById('fallbackGenreSelect');
 const genreStatusIcon = document.getElementById("genreStatusIcon");
 const labelStatusIcon = document.getElementById("labelStatusIcon");
 
 const Current = { artist: '', track: '' };
+const PreviewSelection = {
+  mouseDown: false,
+  selecting: false,
+  startCol: null,
+  endCol: null,
+  startRow: null,
+  endRow: null
+};
 
 function setCurrentFromSheet(artistRaw, trackRaw) {
   Current.artist = String(artistRaw || '');
@@ -57,10 +66,232 @@ function dedupeCaseInsensitive(tokens) {
   return out;
 }
 
+function shouldFormatArtistTrack() {
+    return document.getElementById('formatTitleCaseCheckbox')?.checked ?? false;
+}
+
+function titleCaseWord(word) {
+    const preserveWords = new Set(['DJ', 'MC', 'DMC', 'EP', 'LP', 'R&B']);
+    const lowerWords = new Set(['ve', 'ile']);
+    const normalizedWord = String(word || '').trim();
+    if (!normalizedWord) return '';
+
+    const upperWord = normalizedWord.toLocaleUpperCase('tr-TR');
+    const lowerWord = normalizedWord.toLocaleLowerCase('tr-TR');
+    if (preserveWords.has(upperWord)) return upperWord;
+    if (lowerWords.has(lowerWord)) return lowerWord;
+
+    return lowerWord.charAt(0).toLocaleUpperCase('tr-TR') + lowerWord.slice(1);
+}
+
+function titleCaseName(value) {
+    return String(value || '')
+        .trim()
+        .split(/(\s+|[-'])/)
+        .map(part => {
+            if (/^\s+$/.test(part) || part === '-' || part === "'") return part;
+            return titleCaseWord(part);
+        })
+        .join('');
+}
+
+function formatArtistTrackValue(value) {
+    return titleCaseName(value)
+        .replace(/\b(feat|ft)\.*\b\.*/gi, 'feat.')
+        .replace(/feat\.+/gi, 'feat.')
+        .replace(/\s*&\s*/g, ' & ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function getOutputArtistTrack(artistRaw, trackRaw) {
+    if (!shouldFormatArtistTrack()) {
+        return {
+            artist: String(artistRaw || ''),
+            track: String(trackRaw || '')
+        };
+    }
+
+    return {
+        artist: formatArtistTrackValue(artistRaw),
+        track: formatArtistTrackValue(trackRaw)
+    };
+}
+
+function formatArtistForOutput(value) {
+    return formatArtist(value);
+}
+
+function formatTrackForOutput(value) {
+    return String(value || '').trim();
+}
+
+function clearPreviewSelection() {
+    document
+        .querySelectorAll('#previewTable td.preview-selected')
+        .forEach(cell => cell.classList.remove('preview-selected'));
+
+    document.getElementById('previewTable')?.classList.remove('preview-selecting');
+    PreviewSelection.mouseDown = false;
+    PreviewSelection.selecting = false;
+    PreviewSelection.startCol = null;
+    PreviewSelection.endCol = null;
+    PreviewSelection.startRow = null;
+    PreviewSelection.endRow = null;
+}
+
+function getPreviewCellRow(cell) {
+    return cell?.parentElement?.sectionRowIndex ?? -1;
+}
+
+function getPreviewCellFromEvent(event) {
+    return event.target instanceof Element ? event.target.closest('tbody td') : null;
+}
+
+function renderPreviewSelection() {
+    document
+        .querySelectorAll('#previewTable td.preview-selected')
+        .forEach(cell => cell.classList.remove('preview-selected'));
+
+    if (
+        PreviewSelection.startCol === null ||
+        PreviewSelection.endCol === null ||
+        PreviewSelection.startRow === null ||
+        PreviewSelection.endRow === null
+    ) {
+        return;
+    }
+
+    const minRow = Math.min(PreviewSelection.startRow, PreviewSelection.endRow);
+    const maxRow = Math.max(PreviewSelection.startRow, PreviewSelection.endRow);
+    const minCol = Math.min(PreviewSelection.startCol, PreviewSelection.endCol);
+    const maxCol = Math.max(PreviewSelection.startCol, PreviewSelection.endCol);
+
+    document.querySelectorAll('#previewTable tbody tr').forEach((row, rowIndex) => {
+        if (rowIndex < minRow || rowIndex > maxRow) return;
+
+        for (let colIndex = minCol; colIndex <= maxCol; colIndex++) {
+            const cell = row.cells[colIndex];
+            if (cell) cell.classList.add('preview-selected');
+        }
+    });
+}
+
+function getSelectedPreviewText() {
+    const cells = Array.from(document.querySelectorAll('#previewTable td.preview-selected'));
+    if (!cells.length) return '';
+
+    const rows = new Map();
+    cells.forEach(cell => {
+        const rowIndex = getPreviewCellRow(cell);
+        if (!rows.has(rowIndex)) rows.set(rowIndex, []);
+        rows.get(rowIndex).push(cell);
+    });
+
+    return Array.from(rows.entries())
+        .sort(([rowA], [rowB]) => rowA - rowB)
+        .map(([, rowCells]) => rowCells
+            .sort((a, b) => a.cellIndex - b.cellIndex)
+            .map(cell => cell.innerText)
+            .join('\t')
+        )
+        .join('\n');
+}
+
+function setupPreviewTableSelection() {
+    const previewTable = document.getElementById('previewTable');
+    if (!previewTable) return;
+
+    previewTable.addEventListener('mousedown', (event) => {
+        const cell = getPreviewCellFromEvent(event);
+        if (!cell || event.button !== 0) return;
+
+        clearPreviewSelection();
+
+        PreviewSelection.mouseDown = true;
+        PreviewSelection.selecting = false;
+        PreviewSelection.startCol = cell.cellIndex;
+        PreviewSelection.endCol = cell.cellIndex;
+        PreviewSelection.startRow = getPreviewCellRow(cell);
+        PreviewSelection.endRow = PreviewSelection.startRow;
+    });
+
+    previewTable.addEventListener('mouseover', (event) => {
+        if (!PreviewSelection.mouseDown) return;
+
+        const cell = getPreviewCellFromEvent(event);
+        if (!cell) return;
+
+        const row = getPreviewCellRow(cell);
+        const col = cell.cellIndex;
+        const movedToAnotherCell = row !== PreviewSelection.startRow || col !== PreviewSelection.startCol;
+        if (!movedToAnotherCell) return;
+
+        PreviewSelection.selecting = true;
+        previewTable.classList.add('preview-selecting');
+        window.getSelection()?.removeAllRanges();
+
+        PreviewSelection.endRow = getPreviewCellRow(cell);
+        PreviewSelection.endCol = cell.cellIndex;
+        renderPreviewSelection();
+    });
+
+    previewTable.addEventListener('selectstart', (event) => {
+        if (PreviewSelection.selecting) {
+            event.preventDefault();
+        }
+    });
+
+    document.addEventListener('mouseup', () => {
+        PreviewSelection.mouseDown = false;
+        PreviewSelection.selecting = false;
+        previewTable.classList.remove('preview-selecting');
+    });
+
+    document.addEventListener('copy', (event) => {
+        const selectedText = getSelectedPreviewText();
+        if (!selectedText) return;
+
+        event.clipboardData.setData('text/plain', selectedText);
+        event.preventDefault();
+    });
+
+    document.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape') {
+            clearPreviewSelection();
+        }
+    });
+}
+
+function sanitizePreviewHtml(html) {
+    const template = document.createElement('template');
+    template.innerHTML = String(html || '');
+
+    template.content
+        .querySelectorAll('script, style, iframe, object, embed, link, meta')
+        .forEach(node => node.remove());
+
+    template.content.querySelectorAll('*').forEach(element => {
+        Array.from(element.attributes).forEach(attribute => {
+            const name = attribute.name.toLowerCase();
+            const value = attribute.value.trim().toLowerCase();
+            const unsafeUrl = ['href', 'src'].includes(name) && value.startsWith('javascript:');
+
+            if (name.startsWith('on') || unsafeUrl) {
+                element.removeAttribute(attribute.name);
+            }
+        });
+    });
+
+    return template.innerHTML;
+}
+
 
 
 // Sayfa yüklendiğinde API verilerini çek ve interface ayarlarını yap
 document.addEventListener('DOMContentLoaded', function () {
+    setupPreviewTableSelection();
+
     document.addEventListener('api-ready', () => {
       if (fileLoaded) {
         updateTagsInOutput();   // bu zaten genre ikonunu da güncelliyor
@@ -145,7 +376,7 @@ document.getElementById('textFileInput').addEventListener('change', function (e)
                     var messages = result.messages; // Dönüşüm sırasında oluşan mesajlar
 
                     // İçeriği önizleme panelinde göster
-                    textPreviewDiv.innerHTML = html;
+                    textPreviewDiv.innerHTML = sanitizePreviewHtml(html);
 
                     // Sekmeleri göster
                     switchTab('textPreviewTab');
@@ -168,14 +399,43 @@ document.getElementById('fileInput').addEventListener('change', function (e) {
   fileLoaded = true;
 });
 
+function refreshOutputPreviewFromSelectedFile() {
+    const fileInput = document.getElementById('fileInput');
+    const file = fileInput.files[0];
+    const outputDiv = document.getElementById('output');
+    if (!file || !outputDiv.innerText.trim()) return;
+
+    outputDiv.setAttribute('data-user-modified', 'false');
+    document.getElementById('additionalButton').click();
+}
+
+function getKlipInfoContent() {
+    const output = document.getElementById('output');
+    const content = output?.innerText || output?.textContent || '';
+    return content.trim() ? content.replace(/\n/g, '\r\n') : '';
+}
+
+function createKlipInfoObjectUrl() {
+    const content = getKlipInfoContent();
+    if (!content) return '';
+
+    const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+    return window.URL.createObjectURL(blob);
+}
+
+function revokeDragDownloadUrl() {
+    if (!dragDownloadUrl) return;
+
+    window.URL.revokeObjectURL(dragDownloadUrl);
+    dragDownloadUrl = '';
+}
+
 // Ortak işlev: Çıktı oluşturma işlemi
 function createOutputText(worksheet) {
     const row = rowIndex;
 
     const trackTitle = worksheet[`A${row}`]?.v || '';
     const artist = worksheet[`B${row}`]?.v || '';
-    setCurrentFromSheet(artist, trackTitle);
-    const staticTags = buildArtistTrackTags(artist, trackTitle);
     const albumTitle = worksheet[`C${row}`]?.v || '';
     const label = worksheet[`D${row}`]?.v || '';
     setExcelLabel(label);
@@ -196,8 +456,13 @@ function createOutputText(worksheet) {
     const commentsStatus = worksheet[`O${row}`]?.v || '';
     const additionalDatas = worksheet[`P${row}`]?.v || '';
 
-    const formattedTrackTitle = formatTrackTitle(trackTitle);
-    const formattedArtist = formatArtist(artist);
+    const outputArtistTrack = getOutputArtistTrack(artist, trackTitle);
+    const outputArtist = outputArtistTrack.artist;
+    const outputTrackTitle = outputArtistTrack.track;
+    setCurrentFromSheet(outputArtist, outputTrackTitle);
+
+    const formattedTrackTitle = formatTrackForOutput(outputTrackTitle);
+    const formattedArtist = formatArtistForOutput(outputArtist);
 
     // Belirlenen fallback veya yüklenen genre'yi kullan
     const fallback = document.getElementById('fallbackGenreSelect')?.value.trim();
@@ -211,13 +476,13 @@ function createOutputText(worksheet) {
     // ISRC durum ikonunu güncelle:
     updateIsrcStatusIcon();
 
-    const titleStr = `${formattedArtist.trim()} - ${trackTitle.trim()}`;
-    const artistForTags = replaceFeatAndAnd(artist);
-    const mergedTagsForArtistAndTrackTitle = `,${artistForTags},${trackTitle}`;
+    const titleStr = `${formattedArtist.trim()} - ${outputTrackTitle.trim()}`;
+    const artistForTags = replaceFeatAndAnd(outputArtist);
+    const mergedTagsForArtistAndTrackTitle = `,${artistForTags},${outputTrackTitle}`;
     const fileNameFormat = `${removeTurkishCharsAndSpaces(formattedArtist)}-${removeTurkishCharsAndSpaces(formattedTrackTitle)}`;
     const possesiveArtist = addPossessiveSuffix(formattedArtist);
-    const description = generateDescription(possesiveArtist, label.trim(), albumTitle.trim(), trackTitle.trim());
-    const lyricsDescription = generateLyricsText(trackTitle);
+    const description = generateDescription(possesiveArtist, label.trim(), albumTitle.trim(), outputTrackTitle.trim());
+    const lyricsDescription = generateLyricsText(outputTrackTitle);
     const kunye = generateKunye(author, composer, arranger, director, lyricsDescription);
     const playlistLinks = generateLinks(genre);
     const artistWithoutTurkishChars = removeTurkishChars(formattedArtist);
@@ -225,14 +490,14 @@ function createOutputText(worksheet) {
     const dynamicTags = [
         titleStr,
         formattedArtist,
-        trackTitle,
+        outputTrackTitle,
         artistWithoutTurkishChars,
         trackWithoutTurkishChars,
         `${artistWithoutTurkishChars} - ${trackWithoutTurkishChars}`
     ].join(',');
     const mergedTags = genreTags ? `${genreTags},${dynamicTags}` : dynamicTags;
-    const hashTags = generateHashtags(artist, trackTitle);
-    const searchURLs = generateSearchUrls(formattedArtist, trackTitle);
+    const hashTags = generateHashtags(outputArtist, outputTrackTitle);
+    const searchURLs = generateSearchUrls(formattedArtist, outputTrackTitle);
     const socialMediaURLs = socialMediaLinks();
 
     const outputText = `Label: ${matchedLabelTitle}
@@ -247,7 +512,7 @@ ${mergedTagsForArtistAndTrackTitle}
 ${fileNameFormat}
 
 ${formattedArtist}
-${trackTitle}
+${outputTrackTitle}
 
 Selamlar,
 
@@ -338,34 +603,30 @@ document.getElementById('additionalButton').addEventListener('click', function (
     reader.readAsArrayBuffer(file);
 });
 
-// Sekme butonları için olay dinleyicileri
-document.querySelectorAll('.tab-button').forEach(button => {
-    button.addEventListener('click', function () {
-        const tabId = this.dataset.tab;
-        switchTab(tabId);
-    });
-});
-
 // İndir butonu: Önizleme panelindeki içeriği indir
 document.getElementById('processButton').addEventListener('click', function () {
     const genreIcon = document.getElementById('genreStatusIcon');
     const labelIcon = document.getElementById('labelStatusIcon');
 
-    const outputContent = document.getElementById('output').innerText || document.getElementById('output').textContent;
+    const outputContent = getKlipInfoContent();
 
     if (!outputContent) {
         alert('Önizleme panelinde içerik bulunamadı.');
         return;
     }
 
-    if (genreIcon.classList.contains('missing') || labelIcon.classList.contains('missing')) {
+    const hasMissingOrError =
+        genreIcon.classList.contains('missing') ||
+        genreIcon.classList.contains('error') ||
+        labelIcon.classList.contains('missing') ||
+        labelIcon.classList.contains('error');
+
+    if (hasMissingOrError) {
         const confirmDownload = confirm("Verilerde eksikler var. Yine de indirmek istiyor musunuz?");
         if (!confirmDownload) return;
     }
 
-    const adjustedContent = outputContent.replace(/\n/g, '\r\n');
-    const blob = new Blob([adjustedContent], { type: 'text/plain;charset=utf-8' });
-    const url = window.URL.createObjectURL(blob);
+    const url = createKlipInfoObjectUrl();
     const a = document.createElement('a');
     a.href = url;
     a.download = 'klipInfo.txt';
@@ -373,6 +634,29 @@ document.getElementById('processButton').addEventListener('click', function () {
     a.click();
     document.body.removeChild(a);
     window.URL.revokeObjectURL(url);
+});
+
+document.getElementById('processButton').addEventListener('dragstart', function (event) {
+    const content = getKlipInfoContent();
+    if (!content) {
+        event.preventDefault();
+        return;
+    }
+
+    revokeDragDownloadUrl();
+    dragDownloadUrl = createKlipInfoObjectUrl();
+    if (!dragDownloadUrl) {
+        event.preventDefault();
+        return;
+    }
+
+    event.dataTransfer.effectAllowed = 'copy';
+    event.dataTransfer.setData('DownloadURL', `text/plain:klipInfo.txt:${dragDownloadUrl}`);
+    event.dataTransfer.setData('text/plain', content);
+});
+
+document.getElementById('processButton').addEventListener('dragend', function () {
+    setTimeout(revokeDragDownloadUrl, 30000);
 });
 
 
@@ -636,9 +920,10 @@ function generateKunye(author, composer, arranger, director, lyricsText) {
 
 function generateLyricsText(trackTitle) {
     var hasLyrics = document.getElementById('hasLyricsCheckbox').checked;
+    const cleanTrackTitle = String(trackTitle || '').trim();
 
-    if (hasLyrics) {
-        return `"${trackTitle}" şarkı sözleri ile`;
+    if (hasLyrics && cleanTrackTitle) {
+        return `"${cleanTrackTitle}" şarkı sözleri ile`;
     } else {
         return '';
     }
@@ -742,62 +1027,48 @@ function generateSearchUrls(artist, trackTitle) {
 
 // Metadata önizleme fonksiyonu
 function previewMetadata(worksheet) {
-    const previewTableBody = document.getElementById('previewTable').getElementsByTagName('tbody')[0];
-    previewTableBody.innerHTML = ''; // Mevcut içeriği temizle
+    const previewTable = document.getElementById('previewTable');
+    const previewTableHead = previewTable.querySelector('thead');
+    const previewTableBody = previewTable.querySelector('tbody');
+    clearPreviewSelection();
+    previewTableHead.replaceChildren();
+    previewTableBody.replaceChildren();
 
-    // Çalışma sayfasının aralığını al
-    let range = XLSX.utils.decode_range(worksheet['!ref']);
-    let rowCount = range.e.r + 1;          // toplam satır (1. satır başlık)
-    const dataRows = rowCount - 1;         // veri satırı sayısı
+    if (!worksheet['!ref']) return;
+
+    const range = XLSX.utils.decode_range(worksheet['!ref']);
+    const headerRow = range.s.r;
+    const dataRows = Math.max(0, range.e.r - headerRow);
     const limit = Number.isFinite(MAX_PREVIEW_ROWS) && MAX_PREVIEW_ROWS > 0 ? MAX_PREVIEW_ROWS : 2000;
-    const lastRow = 1 + Math.min(dataRows, limit); // son işlenecek satır numarası
+    const lastRow = headerRow + Math.min(dataRows, limit);
     
     if (dataRows > limit) {
       console.warn(`Dosyada ${dataRows} satır var; yalnızca ilk ${limit} satır önizlenecek.`);
       //alert(`Uyarı: Dosyada ${dataRows} satır var. Performans için yalnızca ilk ${limit} satır önizlenecek.`);
     }
     
-    for (let row = 2; row <= lastRow; row++) {
-        let trackTitle = worksheet[`A${row}`] ? worksheet[`A${row}`].v : '';
-        let artist = worksheet[`B${row}`] ? worksheet[`B${row}`].v : '';
-        let albumTitle = worksheet[`C${row}`] ? worksheet[`C${row}`].v : '';
-        let label = worksheet[`D${row}`] ? worksheet[`D${row}`].v : '';
-        let isrc = worksheet[`E${row}`] ? worksheet[`E${row}`].v : '';
-        let upc = worksheet[`F${row}`] ? worksheet[`F${row}`].v : '';
-        let genre = worksheet[`G${row}`] ? worksheet[`G${row}`].v : '';
-        let releaseDate = worksheet[`H${row}`] ? worksheet[`H${row}`].v : '';
-        let author = worksheet[`I${row}`] ? worksheet[`I${row}`].v : '';
-        let composer = worksheet[`J${row}`] ? worksheet[`J${row}`].v : '';
-        let arranger = worksheet[`K${row}`] ? worksheet[`K${row}`].v : '';
-        let director = worksheet[`L${row}`] ? worksheet[`L${row}`].v : '';
-        let typeOfRelease = worksheet[`M${row}`] ? worksheet[`M${row}`].v : '';
-        let lyrics = worksheet[`O${row}`] ? worksheet[`O${row}`].v : ''; // Lyrics (O sütunu)
-        let pRow = worksheet[`P${row}`] ? worksheet[`P${row}`].v : ''; // Description (P sütunu)
-        let qRow = worksheet[`Q${row}`] ? worksheet[`Q${row}`].v : ''; // Description (P sütunu)
-        let rRow = worksheet[`R${row}`] ? worksheet[`R${row}`].v : ''; // Description (P sütunu)
-        let sRow = worksheet[`S${row}`] ? worksheet[`S${row}`].v : ''; // Description (P sütunu)
+    function getCellText(row, col) {
+        const cellAddress = XLSX.utils.encode_cell({ r: row, c: col });
+        const cell = worksheet[cellAddress];
+        if (!cell) return '';
+        return String(cell.w ?? cell.v ?? '');
+    }
 
-        let rowElement = document.createElement('tr');
-        rowElement.innerHTML = `
-            <td>${trackTitle}</td>
-            <td>${artist}</td>
-            <td>${albumTitle}</td>
-            <td>${label}</td>
-            <td>${isrc}</td>
-            <td>${upc}</td>
-            <td>${genre}</td>
-            <td>${releaseDate}</td>
-            <td>${author}</td>
-            <td>${composer}</td>
-            <td>${arranger}</td>
-            <td>${director}</td>
-            <td>${typeOfRelease}</td>
-            <td>${lyrics}</td> 
-            <td>${pRow}</td>
-            <td>${qRow}</td>
-            <td>${rRow}</td>
-            <td>${sRow}</td>
-        `;
+    const headerElement = document.createElement('tr');
+    for (let col = range.s.c; col <= range.e.c; col++) {
+        const cell = document.createElement('th');
+        cell.textContent = getCellText(headerRow, col);
+        headerElement.appendChild(cell);
+    }
+    previewTableHead.appendChild(headerElement);
+
+    for (let row = headerRow + 1; row <= lastRow; row++) {
+        const rowElement = document.createElement('tr');
+        for (let col = range.s.c; col <= range.e.c; col++) {
+            const cell = document.createElement('td');
+            cell.textContent = getCellText(row, col);
+            rowElement.appendChild(cell);
+        }
 
         previewTableBody.appendChild(rowElement);
     }
@@ -979,7 +1250,7 @@ function handleTextDrop(file) {
 
             mammoth.convertToHtml({ arrayBuffer: arrayBuffer })
                 .then(result => {
-                    preview.innerHTML = result.value;
+                    preview.innerHTML = sanitizePreviewHtml(result.value);
                     switchTab('textPreviewTab');
                 })
                 .catch(error => {
@@ -1043,9 +1314,10 @@ function toggleLyricsInfoInOutput() {
     const trackMatch = content.match(/^\s*(.+)\n(.+)\n\nSelamlar,/m);
     const trackTitle = trackMatch ? trackMatch[2].trim() : '';
     const lyricsLine = `"${trackTitle}" şarkı sözleri ile`;
+    const lyricsLineRegex = /^".*?"\s*şarkı sözleri ile\.?$/;
 
     // Önce varsa daha önce eklenmiş lyricsLine'ı sil
-    const existingIndex = lines.findIndex(line => line.trim() === lyricsLine);
+    const existingIndex = lines.findIndex(line => lyricsLineRegex.test(line.trim()));
     if (existingIndex !== -1) {
         // Eğer bir üst satır da boşsa, onu da temizle
         if (existingIndex > 0 && lines[existingIndex - 1].trim() === '') {
@@ -1056,7 +1328,7 @@ function toggleLyricsInfoInOutput() {
     }
 
     // Eğer checkbox işaretliyse yeniden ekle
-    if (hasLyrics) {
+    if (hasLyrics && trackTitle) {
         // Eklenmeden önce 2 satır yukarıya boşluk bırakıyoruz
         const insertIndex = fbIndex > 1 ? fbIndex - 1 : fbIndex;
         lines.splice(insertIndex, 0, '', lyricsLine); // boşluk + lyrics
@@ -1284,14 +1556,11 @@ document.body.addEventListener('drop', function (e) {
 });
 document.getElementById('is4KCheckbox').addEventListener('change', updateDescriptionSection);
 document.getElementById('hasLyricsCheckbox').addEventListener('change', toggleLyricsInfoInOutput);
+document.getElementById('formatTitleCaseCheckbox').addEventListener('change', refreshOutputPreviewFromSelectedFile);
 document.getElementById('output').addEventListener('input', function () {
     this.setAttribute('data-user-modified', 'true');
 });
 document.getElementById('isSingleCheckbox').addEventListener('change', updateDescriptionSection);
-fallbackGenreSelect.addEventListener('change', () => {
-    updateTagsInOutput();
-    updateGenreStatusIcon();  // ikonları da tazeliyoruz
-});
 function updateGenreStatusIcon() {
   const icon = document.getElementById("genreStatusIcon");
 

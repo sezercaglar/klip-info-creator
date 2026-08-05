@@ -131,7 +131,22 @@ button:hover {
     border: 1px solid #ccc;
     padding: 8px;
     text-align: left;
-    white-space: nowrap; /* Metinlerin sığmaması durumunda kaymasını sağlar */
+    vertical-align: top;
+    white-space: pre-wrap; /* Hücre içindeki satır sonlarını korur */
+}
+
+#previewTable td {
+    cursor: cell;
+}
+
+#previewTable.preview-selecting td {
+    user-select: none;
+}
+
+#previewTable td.preview-selected {
+    background-color: #cfe8ff;
+    outline: 2px solid #0d6efd;
+    outline-offset: -2px;
 }
 
 .tabs {
@@ -174,6 +189,11 @@ button.download-button {
     font-size: 14px;
     border-radius: 5px;
     transition: background-color 0.3s ease;
+    cursor: grab;
+}
+
+button.download-button:active {
+    cursor: grabbing;
 }
 
 /* Gri durum (veri yokken) */

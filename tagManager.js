@@ -273,10 +273,16 @@ export function updateLabelInOutput(triggeredByListClick = false) {
   const lines = outputDiv.innerText.split('\n');
   const labelTitle = getFinalLabelTitle(triggeredByListClick);
   const labelLineIndex = lines.findIndex(line => line.startsWith('Label:'));
-  if (labelLineIndex !== -1 && labelTitle) {
-    lines[labelLineIndex] = `Label: ${labelTitle}`;
+  if (labelLineIndex !== -1) {
+    lines[labelLineIndex] = labelTitle ? `Label: ${labelTitle}` : 'Label:';
   }
-  outputDiv.innerText = lines.join('\n');
+
+  let content = lines.join('\n');
+  if (labelTitle) {
+    content = content.replace(/,\s.*?\setiketiyle yayınlanan/, `, ${labelTitle} etiketiyle yayınlanan`);
+  }
+
+  outputDiv.innerText = content;
   outputDiv.setAttribute('data-user-modified', 'false');
 }
 

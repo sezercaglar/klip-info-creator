@@ -69,6 +69,7 @@
             <label><input type="checkbox" id="isSingleCheckbox" checked> Single</label>
             <label><input type="checkbox" id="is4KCheckbox"> 4K</label>
             <label><input type="checkbox" id="hasLyricsCheckbox"> Sözler Var</label>
+            <label><input type="checkbox" id="formatTitleCaseCheckbox"> Sanatçı/Şarkı Düzelt</label>
         </div>
 
         <!-- ✅ Tür + Yapımcı listesi aynı satırda -->
@@ -90,7 +91,7 @@
             <button class="tab-button" data-tab="tableTab">Tablo Görünümü</button>
             <button class="tab-button" data-tab="textPreviewTab">Künye</button>
             <button id="searchISRCButton">ISRC ile Ara</button>
-            <button id="processButton" class="download-button missing">
+            <button id="processButton" class="download-button missing" draggable="true" title="Tıklayarak indir veya klasöre sürükleyerek kaydet">
                 <i class="fa-solid fa-download"></i> İndir!
             </button>
         </div>

@@ -1,4 +1,4 @@
-const API_URL = 'https://divine-river-2cc3.szercglar.workers.dev/';
+import { API_URL } from './config.js';
 
 let _etiketler = [];
 let _tags = [];
@@ -8,6 +8,10 @@ let _yapimcilar = [];
 export async function loadApiData() {
     try {
         const response = await fetch(API_URL);
+        if (!response.ok) {
+            throw new Error(`API request failed: ${response.status} ${response.statusText}`);
+        }
+
         const data = await response.json();
 
         // Sayfalara göre verileri al
@@ -19,7 +23,7 @@ export async function loadApiData() {
         //console.log('✅');
     } catch (error) {
         console.error('❌', error);
-        //throw error;
+        throw error;
     }
 }
 
