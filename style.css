@@ -981,3 +981,7 @@ input:focus-visible {
         display: none;
     }
 }
+
+[hidden] {
+    display: none !important;
+}

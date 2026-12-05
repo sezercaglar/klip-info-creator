@@ -1,0 +1,316 @@
+/* Veri yönetimi (yonetim.html). Renkler ve düğmeler style.css'ten gelir. */
+
+.ym-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-bottom: 12px;
+}
+
+.ym-tabs button {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    min-height: 34px;
+    padding: 8px 13px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    cursor: pointer;
+    font-weight: 600;
+}
+
+.ym-tabs button[aria-selected="true"] {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+}
+
+.ym-tabs .ym-badge {
+    font-size: 12px;
+    font-weight: 500;
+    opacity: .8;
+}
+
+.ym-panel {
+    padding: 14px;
+}
+
+.ym-toolbar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.ym-search {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex: 1 1 260px;
+    min-height: 34px;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: var(--surface-subtle);
+    color: var(--text-muted);
+}
+
+.ym-search input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: 0;
+    background: transparent;
+    color: var(--text);
+    padding: 7px 0;
+}
+
+.ym-muted {
+    color: var(--text-muted);
+    font-size: 13px;
+}
+
+.ym-desc {
+    margin: 10px 2px 4px;
+}
+
+.ym-msg {
+    min-height: 20px;
+    margin: 6px 2px;
+    font-size: 13px;
+    overflow-wrap: anywhere;
+}
+
+.ym-msg.err,
+.ym-msg .err {
+    color: var(--danger);
+}
+
+.ym-msg.ok {
+    color: var(--success);
+}
+
+.ym-list {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+}
+
+.ym-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 10px;
+    align-items: center;
+    width: 100%;
+    padding: 9px 12px;
+    border: 0;
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    text-align: left;
+    cursor: pointer;
+}
+
+.ym-row:first-child {
+    border-top: 0;
+}
+
+.ym-row:hover,
+.ym-row:focus-visible {
+    background: var(--surface-subtle);
+    outline: none;
+}
+
+.ym-row .ym-main {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.ym-row .ym-sub {
+    margin-top: 2px;
+    color: var(--text-muted);
+    font-size: 12.5px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.ym-row .ym-id {
+    color: var(--text-muted);
+    font: 12px var(--mono);
+}
+
+.ym-ws {
+    background: color-mix(in srgb, var(--warning) 22%, transparent);
+    border-radius: 3px;
+}
+
+.ym-empty {
+    padding: 14px;
+    color: var(--text-muted);
+}
+
+.ym-more {
+    padding: 10px 12px;
+    color: var(--text-muted);
+    font-size: 13px;
+    border-top: 1px solid var(--border);
+}
+
+/* History */
+.ym-hist {
+    padding: 11px 12px;
+    border-top: 1px solid var(--border);
+    background: var(--surface);
+}
+
+.ym-hist:first-child {
+    border-top: 0;
+}
+
+.ym-hist-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+}
+
+.ym-hist-head .ym-action {
+    font-weight: 600;
+}
+
+.ym-hist-head .ym-spacer {
+    flex: 1;
+}
+
+.ym-hist-head button {
+    min-height: 28px;
+    padding: 4px 10px;
+}
+
+.ym-diff {
+    margin: 6px 0 0;
+    padding: 0;
+    list-style: none;
+    font-size: 13px;
+}
+
+.ym-diff li {
+    margin-top: 3px;
+    overflow-wrap: anywhere;
+}
+
+.ym-diff .ym-old {
+    color: var(--danger);
+    text-decoration: line-through;
+}
+
+.ym-diff .ym-new {
+    color: var(--success);
+}
+
+.ym-tag {
+    display: inline-block;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-size: 12px;
+    background: var(--surface-strong);
+    color: var(--text-muted);
+}
+
+/* Editor dialog */
+.ym-dialog {
+    width: min(720px, calc(100vw - 24px));
+    max-height: calc(100vh - 40px);
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: var(--shadow);
+}
+
+.ym-dialog::backdrop {
+    background: rgba(9, 14, 20, .45);
+}
+
+.ym-dialog form {
+    display: grid;
+    gap: 12px;
+    padding: 18px;
+}
+
+.ym-dialog h2 {
+    margin: 0;
+    font-size: 17px;
+}
+
+.ym-fields {
+    display: grid;
+    gap: 12px;
+}
+
+.ym-field label {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 4px;
+    color: var(--text-muted);
+    font-size: 12.5px;
+    font-weight: 600;
+}
+
+.ym-field input,
+.ym-field textarea {
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: var(--surface-subtle);
+    color: var(--text);
+    font: inherit;
+}
+
+.ym-field textarea {
+    min-height: 74px;
+    resize: vertical;
+    font-family: var(--mono);
+    font-size: 12.5px;
+    line-height: 1.45;
+}
+
+.ym-field input:focus,
+.ym-field textarea:focus {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+}
+
+.ym-field input[readonly],
+.ym-field textarea[readonly] {
+    opacity: .8;
+}
+
+.ym-dialog-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+}
+
+.ym-spacer {
+    flex: 1;
+}
+
+.ym-danger {
+    color: var(--danger);
+}
+
+@media (max-width: 640px) {
+    .ym-row {
+        grid-template-columns: minmax(0, 1fr);
+    }
+    .ym-row .ym-id {
+        display: none;
+    }
+}

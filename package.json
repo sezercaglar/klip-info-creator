@@ -1,10 +1,20 @@
 {
   "name": "klip-info-creator",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
+  "description": "Klip Info - sunucu surumu (tb.sezerc.com/klip/). Veri: server/app.py (SQLite).",
   "scripts": {
     "dev": "node dev-server.js",
-    "check": "node --check script.js && node --check tagManager.js && node --check apiManager.js && node --check config.js && node --check dev-server.js"
+    "build": "node scripts/build.mjs dist",
+    "test": "python -m unittest discover -s server",
+    "check": "node --check script.js && node --check tagManager.js && node --check apiManager.js && node --check config.js && node --check dev-server.js && node --check yonetim.js && node --check yonetim-link.js && node --check theme-init.js"
+  },
+  "dependencies": {
+    "@fortawesome/fontawesome-free": "6.4.0",
+    "file-saver": "2.0.5",
+    "jszip": "3.10.1",
+    "mammoth": "1.13.0",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   }
 }

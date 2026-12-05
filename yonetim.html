@@ -1,0 +1,81 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link rel="icon" href="icon.ico" type="image/x-icon">
+    <title>Veri yönetimi · Klip Info</title>
+    <script src="theme-init.js"></script>
+    <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="vendor/fontawesome/css/all.min.css">
+    <link rel="stylesheet" href="yonetim.css">
+</head>
+<body>
+    <div class="app-shell">
+        <header class="topbar">
+            <div class="brand-block">
+                <div class="brand-mark">
+                    <i class="fa-solid fa-database"></i>
+                </div>
+                <div>
+                    <h1>Veri yönetimi</h1>
+                    <p id="whoami">yükleniyor…</p>
+                </div>
+            </div>
+            <div class="topbar-actions">
+                <a class="command-button" href="./">
+                    <i class="fa-solid fa-arrow-left"></i>
+                    <span>Klip Info</span>
+                </a>
+                <button type="button" id="themeToggle" class="icon-button" title="Tema değiştir" aria-label="Tema değiştir">
+                    <i class="fa-solid fa-moon"></i>
+                </button>
+            </div>
+        </header>
+
+        <nav class="ym-tabs" id="tabs" role="tablist" aria-label="Tablolar"></nav>
+
+        <section class="surface-panel ym-panel">
+            <div class="ym-toolbar" id="toolbar">
+                <label class="ym-search">
+                    <i class="fa-solid fa-magnifying-glass"></i>
+                    <input id="search" type="search" placeholder="Ara…" autocomplete="off" aria-label="Ara">
+                </label>
+                <span id="count" class="ym-muted"></span>
+                <button type="button" id="refreshBtn" class="icon-button" title="Yenile" aria-label="Yenile">
+                    <i class="fa-solid fa-rotate"></i>
+                </button>
+                <button type="button" id="addBtn" class="command-button primary" hidden>
+                    <i class="fa-solid fa-plus"></i>
+                    <span>Yeni kayıt</span>
+                </button>
+            </div>
+            <p id="tableDesc" class="ym-muted ym-desc"></p>
+            <div id="msg" class="ym-msg" role="status" aria-live="polite"></div>
+            <div id="list" class="ym-list"></div>
+        </section>
+    </div>
+
+    <dialog id="editor" class="ym-dialog" aria-labelledby="editorTitle">
+        <form id="editorForm" method="dialog" novalidate>
+            <h2 id="editorTitle"></h2>
+            <div id="editorFields" class="ym-fields"></div>
+            <div id="editorMsg" class="ym-msg err" role="alert"></div>
+            <div class="ym-dialog-actions">
+                <button type="button" id="deleteBtn" class="command-button ym-danger">
+                    <i class="fa-solid fa-trash"></i>
+                    <span>Sil</span>
+                </button>
+                <span class="ym-spacer"></span>
+                <button type="button" id="cancelBtn" class="command-button">Vazgeç</button>
+                <button type="submit" id="saveBtn" class="command-button primary">
+                    <i class="fa-solid fa-check"></i>
+                    <span>Kaydet</span>
+                </button>
+            </div>
+        </form>
+    </dialog>
+
+    <script type="module" src="yonetim.js"></script>
+</body>
+</html>

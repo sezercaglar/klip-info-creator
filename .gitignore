@@ -1,0 +1,11 @@
+node_modules/
+dist/
+# Yerel veri (geliştirme veritabanı, dışa aktarımlar) ve iş dosyaları asla depoya girmez
+data/
+*.db
+*.db-journal
+*.xlsx
+*.xls
+*.ods
+*.docx
+__pycache__/
